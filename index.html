@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PubVidéo IA — Raph Man</title>
+<style>
+  :root{
+    --purple:#7C3AED; --purple-dark:#5B21B6; --orange:#F97316;
+    --bg:#0F0E14; --card:#1B1922; --ink:#F5F4FA; --ink-soft:#9C98AA; --tint:#26222F;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,sans-serif;-webkit-tap-highlight-color:transparent;}
+  .wrap{max-width:480px;margin:0 auto;padding:24px 18px 50px;}
+  h1{font-size:20px;font-weight:800;text-align:center;margin:0 0 4px;}
+  .sub{text-align:center;color:var(--ink-soft);font-size:13px;margin:0 0 22px;}
+
+  label.field-label{display:block;font-size:13px;font-weight:700;color:var(--ink-soft);margin:0 0 8px;}
+  input[type=text], textarea{
+    width:100%;padding:13px 14px;border-radius:12px;border:1px solid #3A3548;
+    background:var(--card);color:var(--ink);font-size:15px;margin-bottom:16px;font-family:inherit;
+  }
+  textarea{resize:vertical;min-height:70px;}
+
+  .tones{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px;}
+  .tone-btn{
+    background:var(--tint);border:2px solid transparent;border-radius:12px;
+    padding:12px 6px;text-align:center;font-size:13px;font-weight:600;color:var(--ink);
+  }
+  .tone-btn.active{border-color:var(--orange);background:linear-gradient(135deg,var(--purple),var(--orange));}
+
+  .go-btn{
+    width:100%;padding:15px;border:none;border-radius:14px;
+    background:linear-gradient(135deg,var(--purple),var(--orange));
+    color:#fff;font-weight:800;font-size:15px;
+  }
+  .go-btn:disabled{opacity:.4;}
+
+  .status{text-align:center;color:var(--ink-soft);font-size:13px;margin-top:14px;min-height:18px;}
+  .spinner{width:30px;height:30px;border:3px solid var(--tint);border-top-color:var(--orange);border-radius:50%;margin:14px auto;animation:spin 0.8s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  .preview{margin-top:20px;text-align:center;display:none;}
+  .preview canvas{max-width:100%;border-radius:14px;background:#000;display:block;margin:0 auto 12px;}
+  .preview video{max-width:100%;border-radius:14px;display:block;margin:0 auto 12px;}
+  .dl{
+    display:inline-block;padding:12px 20px;border-radius:12px;
+    background:var(--card);color:var(--orange);font-weight:700;text-decoration:none;font-size:14px;
+  }
+  .script-box{
+    background:var(--card);border-radius:14px;padding:14px 16px;margin-top:16px;
+    font-size:13px;line-height:1.6;color:var(--ink-soft);text-align:left;display:none;
+  }
+  .script-box b{color:var(--ink);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎬 PubVidéo IA</h1>
+  <p class="sub">Script, voix off et visuels générés automatiquement</p>
+
+  <label class="field-label">Nom du produit / business</label>
+  <input type="text" id="prodName" placeholder="Ex: Café Chez Mama">
+
+  <label class="field-label">Description courte</label>
+  <textarea id="prodDesc" placeholder="Ex: Un café artisanal torréfié localement, ambiance chaleureuse au centre-ville"></textarea>
+
+  <label class="field-label">Ton de la pub</label>
+  <div class="tones" id="tones">
+    <button class="tone-btn active" data-tone="dynamique et énergique">Dynamique</button>
+    <button class="tone-btn" data-tone="professionnel et rassurant">Pro</button>
+    <button class="tone-btn" data-tone="fun et décontracté">Fun</button>
+  </div>
+
+  <button class="go-btn" id="goBtn">✨ Générer la publicité</button>
+  <div class="status" id="status"></div>
+  <div class="spinner" id="spinner" style="display:none"></div>
+
+  <div class="script-box" id="scriptBox"></div>
+
+  <div class="preview" id="preview">
+    <canvas id="canvas" width="720" height="1280" style="display:none"></canvas>
+    <video id="resultVideo" controls playsinline style="display:none"></video>
+    <br>
+    <a class="dl" id="dlBtn" download="pub-video.webm" style="display:none">⬇️ Télécharger la vidéo</a>
+  </div>
+</div>
+
+<script src="https://js.puter.com/v2/"></script>
+<script>
+let selectedTone = document.querySelector('.tone-btn.active').dataset.tone;
+document.querySelectorAll('.tone-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tone-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedTone = btn.dataset.tone;
+  });
+});
+
+const goBtn = document.getElementById('goBtn');
+const status = document.getElementById('status');
+const spinner = document.getElementById('spinner');
+const scriptBox = document.getElementById('scriptBox');
+const preview = document.getElementById('preview');
+const canvas = document.getElementById('canvas');
+const resultVideo = document.getElementById('resultVideo');
+const dlBtn = document.getElementById('dlBtn');
+
+function extractText(response){
+  return typeof response === 'string' ? response :
+    (response && response.message && response.message.content) ||
+    (response && response.text) ||
+    (response && response.toString()) || '';
+}
+
+goBtn.addEventListener('click', async () => {
+  const name = document.getElementById('prodName').value.trim();
+  const desc = document.getElementById('prodDesc').value.trim();
+  if(!name || !desc){
+    alert('Remplis le nom et la description avant de générer.');
+    return;
+  }
+
+  goBtn.disabled = true;
+  spinner.style.display = 'block';
+  preview.style.display = 'none';
+  scriptBox.style.display = 'none';
+
+  try {
+    // 1. Génération du script publicitaire (3 phrases courtes = 3 scènes)
+    status.textContent = "⏳ Écriture du script...";
+    const scriptPrompt = 'Write a short French video ad script for "' + name + '": ' + desc +
+      '. Tone: ' + selectedTone + '. Exactly 3 short punchy sentences, one per scene: (1) a hook, (2) the key benefit, (3) a call to action. ' +
+      'Respond ONLY in this exact format, no extra text:\nSCENE1: [sentence]\nSCENE2: [sentence]\nSCENE3: [sentence]';
+    const scriptResponse = await puter.ai.chat(scriptPrompt, { model: 'openai/gpt-5.4-nano' });
+    const scriptText = extractText(scriptResponse);
+
+    const s1 = (scriptText.match(/SCENE1\s*:\s*(.+)/i) || [,''])[1].trim();
+    const s2 = (scriptText.match(/SCENE2\s*:\s*(.+)/i) || [,''])[1].trim();
+    const s3 = (scriptText.match(/SCENE3\s*:\s*(.+)/i) || [,''])[1].trim();
+    const scenes = [s1, s2, s3].filter(Boolean);
+    if(scenes.length === 0) throw new Error("Le script n'a pas pu être généré, réessaie.");
+
+    scriptBox.innerHTML = '<b>Script généré :</b><br>' + scenes.map((s,i) => (i+1) + '. ' + s).join('<br>');
+    scriptBox.style.display = 'block';
+
+    // 2. Génération des visuels (un par scène)
+    status.textContent = "⏳ Création des visuels (1/" + scenes.length + ")...";
+    const images = [];
+    for(let i = 0; i < scenes.length; i++){
+      status.textContent = "⏳ Création des visuels (" + (i+1) + "/" + scenes.length + ")...";
+      const imgPrompt = 'Professional advertising photo for "' + name + '": ' + desc +
+        '. Scene depicting: ' + scenes[i] + '. Vertical composition, commercial photography style, vibrant, high quality, no text, no logo.';
+      const imgEl = await puter.ai.txt2img(imgPrompt, { model: 'gpt-image-1.5' });
+      images.push(imgEl.src);
+    }
+
+    // 3. Génération de la voix off (le script complet, une seule piste audio)
+    status.textContent = "⏳ Génération de la voix off...";
+    const fullVoiceText = scenes.join('. ');
+    const audioEl = await puter.ai.txt2speech(fullVoiceText, 'fr-FR');
+
+    // 4. Assemblage vidéo (canvas + audio -> MediaRecorder)
+    status.textContent = "⏳ Montage de la vidéo...";
+    await assembleVideo(images, scenes, name, audioEl);
+
+    status.textContent = "✅ Vidéo prête !";
+  } catch(err) {
+    status.textContent = '⚠️ Erreur : ' + (err && err.message ? err.message : JSON.stringify(err));
+  } finally {
+    spinner.style.display = 'none';
+    goBtn.disabled = false;
+    goBtn.textContent = '🔄 Régénérer';
+  }
+});
+
+function loadImage(src){
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+async function assembleVideo(imageSrcs, scenes, productName, audioEl){
+  const W = 720, H = 1280;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const loadedImages = await Promise.all(imageSrcs.map(loadImage));
+
+  // Attend que la durée réelle de l'audio soit connue
+  await new Promise((resolve) => {
+    if(audioEl.readyState >= 1) resolve();
+    else audioEl.addEventListener('loadedmetadata', resolve, { once: true });
+  });
+  const totalDuration = audioEl.duration && isFinite(audioEl.duration) ? audioEl.duration : (scenes.length * 4);
+  const sceneDuration = totalDuration / loadedImages.length;
+
+  // Prépare l'audio pour le flux MediaRecorder via Web Audio API
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const sourceNode = audioCtx.createMediaElementSource(audioEl);
+  const destNode = audioCtx.createMediaStreamDestination();
+  sourceNode.connect(destNode);
+  sourceNode.connect(audioCtx.destination); // pour aussi entendre pendant la génération
+
+  const videoStream = canvas.captureStream(30);
+  const combinedStream = new MediaStream([
+    ...videoStream.getVideoTracks(),
+    ...destNode.stream.getAudioTracks()
+  ]);
+
+  let mimeType = 'video/webm;codecs=vp9,opus';
+  if(!MediaRecorder.isTypeSupported(mimeType)) mimeType = 'video/webm';
+
+  const recorder = new MediaRecorder(combinedStream, { mimeType });
+  const chunks = [];
+  recorder.ondataavailable = (e) => { if(e.data.size > 0) chunks.push(e.data); };
+
+  const recordingDone = new Promise((resolve) => {
+    recorder.onstop = () => resolve();
+  });
+
+  function drawFrame(){
+    const elapsed = audioEl.currentTime;
+    let sceneIndex = Math.min(Math.floor(elapsed / sceneDuration), loadedImages.length - 1);
+    const img = loadedImages[sceneIndex];
+
+    // Image couvrant tout le canvas
+    const scale = Math.max(W / img.width, H / img.height);
+    const iw = img.width * scale, ih = img.height * scale;
+    ctx.drawImage(img, (W-iw)/2, (H-ih)/2, iw, ih);
+
+    // Bandeau bas pour le texte de la scène
+    const grad = ctx.createLinearGradient(0, H*0.6, 0, H);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.85)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, H*0.6, W, H*0.4);
+
+    // Texte de la scène courante
+    ctx.textAlign = 'center';
+    ctx.font = '700 34px Arial, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    wrapText(ctx, scenes[sceneIndex], W/2, H - 160, W - 80, 42);
+
+    // Nom du produit en haut
+    ctx.font = '900 40px Arial, sans-serif';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#000000';
+    ctx.strokeText(productName.toUpperCase(), W/2, 70);
+    ctx.fillStyle = '#F97316';
+    ctx.fillText(productName.toUpperCase(), W/2, 70);
+  }
+
+  function wrapText(ctx, text, x, y, maxWidth, lineHeight){
+    const words = text.split(' ');
+    let line = '', lines = [];
+    words.forEach(w => {
+      const test = line ? line + ' ' + w : w;
+      if(ctx.measureText(test).width > maxWidth && line){ lines.push(line); line = w; }
+      else line = test;
+    });
+    if(line) lines.push(line);
+    const startY = y - (lines.length - 1) * lineHeight / 2;
+    lines.forEach((l, i) => ctx.fillText(l, x, startY + i * lineHeight));
+  }
+
+  let rafId;
+  function loop(){
+    drawFrame();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  recorder.start();
+  audioEl.currentTime = 0;
+  await audioEl.play();
+  loop();
+
+  audioEl.addEventListener('ended', () => {
+    cancelAnimationFrame(rafId);
+    recorder.stop();
+  }, { once: true });
+
+  await recordingDone;
+
+  const blob = new Blob(chunks, { type: 'video/webm' });
+  const url = URL.createObjectURL(blob);
+
+  resultVideo.src = url;
+  resultVideo.style.display = 'block';
+  dlBtn.href = url;
+  dlBtn.style.display = 'inline-block';
+  preview.style.display = 'block';
+}
+</script>
+</body>
+  </html>
+                                                                         
